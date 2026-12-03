@@ -590,4 +590,46 @@ class PrescriptionControllerTest {
                 .andExpect(status().isBadRequest());
         assertThat(List.of(LOSARTANA)).hasSize(1);
     }
+    private String typedBody(String type, String... items) {
+        return "{\"type\":\"" + type + "\",\"orientations\":\"Retorno em 30 dias\",\"items\":["
+                + String.join(",", items) + "]}";
+    }
+
+    @Test
+    void whiteSpecialControlPrescriptionIsSignedWithASimulatedNumberAndItsLabel() throws Exception {
+        linkDoctor();
+        addDrug("Clonazepam", "Clonazepam", "Benzodiazepinico", true);
+        String id = createdId(typedBody("SPECIAL_WHITE", CLONAZEPAM));
+
+        challengeAndSign(id)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("SPECIAL_WHITE"))
+                .andExpect(jsonPath("$.sncrNumber").value(org.hamcrest.Matchers.startsWith("SIMULADO-")));
+
+        assertThat(pdfText(id)).contains("Controle especial · receita branca (RCE)", "Numeração SNCR:", "Clonazepam");
+    }
+
+    @Test
+    void retentionPrescriptionIsSignedWithASimulatedNumberAndItsLabel() throws Exception {
+        linkDoctor();
+        addDrug("Amoxicilina", "Amoxicilina", "Antibiotico", true);
+        String id = createdId(typedBody("RETENTION_WHITE", """
+                {"medicationName":"Amoxicilina","presentation":"500 mg capsula","dose":"1 capsula","route":"Oral",
+                 "frequency":"8/8h","duration":"7 dias","quantity":"21 capsulas"}"""));
+
+        challengeAndSign(id)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("RETENTION_WHITE"))
+                .andExpect(jsonPath("$.sncrNumber").value(org.hamcrest.Matchers.startsWith("SIMULADO-")));
+
+        assertThat(pdfText(id)).contains("Sujeita a retenção · receita branca (RET)", "Numeração SNCR:");
+    }
+
+    @Test
+    void whiteTypesAreOnlyAcceptedForPrescriptions() throws Exception {
+        linkDoctor();
+
+        create("{\"kind\":\"CHECKLIST\",\"type\":\"RETENTION_WHITE\",\"orientations\":\"Hidratar\"}")
+                .andExpect(status().isBadRequest());
+    }
 }

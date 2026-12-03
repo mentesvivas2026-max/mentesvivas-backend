@@ -1,6 +1,7 @@
 package com.mentesvivas.backend.controller.prescription;
 
 import com.jayway.jsonpath.JsonPath;
+import com.mentesvivas.backend.service.prescription.NumberRange;
 import com.mentesvivas.backend.service.prescription.SncrGateway;
 import com.mentesvivas.backend.support.AdminTestSupport;
 import com.mentesvivas.backend.support.AuthTestSupport;
@@ -42,7 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 @TestPropertySource(properties = {
         "app.sncr.mode=ANVISA",
-        "app.sncr.base-url=https://sncr.test/api-sncr"
+        "app.sncr.base-url=https://sncr.test/api-sncr",
+        "app.sncr.platform-cnpj=11111111111111"
 })
 class SncrPoolNumberingTest {
 
@@ -151,6 +153,42 @@ class SncrPoolNumberingTest {
         requestNumbers(9).andExpect(status().isBadRequest());
         requestNumbers(51).andExpect(status().isBadRequest());
         verify(gateway, never()).requestNotificationNumbers(any(), any(), any(), anyInt());
+    }
+
+    private String draftOf(String type, String drug) throws Exception {
+        String response = mockMvc.perform(post("/api/doctors/me/patients/" + patient.id() + "/prescriptions")
+                        .header("Authorization", bearer(doctor.token())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"" + type + "\",\"items\":[" + drug + "]}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return JsonPath.read(response, "$.id");
+    }
+
+    @Test
+    void whiteRangeIsStoredAndEachTypeConsumesItsOwnPool() throws Exception {
+        when(gateway.requestWhiteRange(eq("gov-token"), any(), eq("RCE"), eq("11111111111111")))
+                .thenReturn(new NumberRange("2602.6-53.0000001", "2602.6-53.0000020", 20));
+
+        mockMvc.perform(post("/api/doctors/me/sncr/numbers").header("Authorization", bearer(doctor.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accessToken\":\"gov-token\",\"type\":\"SPECIAL_WHITE\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.received").value(20))
+                .andExpect(jsonPath("$.receiptType").value("RCE"));
+
+        sign(draftOf("SPECIAL_WHITE", ITEM)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.sncrNumber").value("2602.6-53.0000001"));
+        sign(draftOf("RETENTION_WHITE", ITEM)).andExpect(status().isConflict());
+
+        mockMvc.perform(get("/api/doctors/me/sncr/numbers?type=SPECIAL_WHITE")
+                        .header("Authorization", bearer(doctor.token())))
+                .andExpect(jsonPath("$.available").value(19));
+    }
+
+    @Test
+    void commonTypeCannotBeRequested() throws Exception {
+        mockMvc.perform(post("/api/doctors/me/sncr/numbers").header("Authorization", bearer(doctor.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accessToken\":\"gov-token\",\"type\":\"COMMON\",\"quantity\":10}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

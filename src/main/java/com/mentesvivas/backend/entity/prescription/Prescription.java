@@ -37,8 +37,15 @@ public class Prescription {
     private DocumentKind kind;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "prescription_type", nullable = false, length = 20)
+    private PrescriptionType type = PrescriptionType.COMMON;
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)
     private PrescriptionStatus status;
+
+    @Column(length = 40)
+    private String sncrNumber;
 
     @Column(length = 2000)
     private String orientations;

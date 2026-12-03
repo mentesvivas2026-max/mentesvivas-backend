@@ -21,6 +21,8 @@ public interface PrescriptionRepository extends JpaRepository<Prescription, UUID
 
     Optional<Prescription> findByVerificationCodeAndStatus(String verificationCode, PrescriptionStatus status);
 
+    boolean existsByVerificationCode(String verificationCode);
+
     boolean existsByReplacesIdAndStatus(UUID replacesId, PrescriptionStatus status);
 
     List<Prescription> findByStatusAndReplacedByIdIsNullAndExpiryNoticeSentAtIsNullAndValidUntilBetween(

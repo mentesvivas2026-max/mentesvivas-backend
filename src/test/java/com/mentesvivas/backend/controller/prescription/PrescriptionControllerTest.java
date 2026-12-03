@@ -1,6 +1,8 @@
 package com.mentesvivas.backend.controller.prescription;
 
 import com.jayway.jsonpath.JsonPath;
+import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import com.mentesvivas.backend.entity.audit.AuditEvent;
 import com.mentesvivas.backend.entity.audit.AuditEventType;
 import com.mentesvivas.backend.repository.audit.AuditEventRepository;
@@ -397,6 +399,126 @@ class PrescriptionControllerTest {
                 .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("fora do aplicativo")));
     }
 
+    private static final String CLONAZEPAM = """
+            {"medicationName":"Clonazepam","presentation":"2 mg comprimido","dose":"1 comprimido","route":"Oral",
+             "frequency":"a noite","duration":"30 dias","quantity":"30 comprimidos"}""";
+
+    private String specialBody(String... items) {
+        return "{\"type\":\"SPECIAL_CONTROL_B\",\"orientations\":\"Retorno em 30 dias\",\"items\":["
+                + String.join(",", items) + "]}";
+    }
+
+    private String pdfText(String id) throws Exception {
+        byte[] pdf = mockMvc.perform(get("/api/doctors/me/prescriptions/" + id + "/pdf")
+                        .header("Authorization", bearer(doctor.token())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        PdfReader reader = new PdfReader(pdf);
+        try {
+            return new PdfTextExtractor(reader).getTextFromPage(1);
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    void prescriptionWithoutATypeIsCommonAndHasNoSncrNumber() throws Exception {
+        linkDoctor();
+        String id = createdId(body(LOSARTANA));
+
+        challengeAndSign(id)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("COMMON"))
+                .andExpect(jsonPath("$.sncrNumber").doesNotExist());
+        assertThat(pdfText(id)).contains("Receita comum").doesNotContain("SNCR");
+    }
+
+    @Test
+    void specialControlDraftHasNoSncrNumberUntilItIsSigned() throws Exception {
+        linkDoctor();
+        addDrug("Clonazepam", "Clonazepam", "Benzodiazepinico", true);
+
+        create(specialBody(CLONAZEPAM))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("SPECIAL_CONTROL_B"))
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.sncrNumber").doesNotExist());
+    }
+
+    @Test
+    void specialControlPrescriptionAcceptsControlledDrugsAndIssuesTheSncrNumberOnSigning() throws Exception {
+        linkDoctor();
+        addDrug("Clonazepam", "Clonazepam", "Benzodiazepinico", true);
+        String id = createdId(specialBody(CLONAZEPAM));
+
+        challengeAndSign(id)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("SPECIAL_CONTROL_B"))
+                .andExpect(jsonPath("$.sncrNumber").value(org.hamcrest.Matchers.startsWith("SIMULADO-")))
+                .andExpect(jsonPath("$.verificationCode").value(org.hamcrest.Matchers.matchesPattern("MV-[A-Z0-9]{8}")))
+                .andExpect(jsonPath("$.verificationUrl").value(org.hamcrest.Matchers.containsString("/MV-")));
+
+        String text = pdfText(id);
+        String sncr = JsonPath.read(doctorGet(id).andReturn().getResponse().getContentAsString(), "$.sncrNumber");
+        assertThat(text).contains("Controle especial · tipo B (azul)", "Numeração SNCR:", sncr, "Clonazepam",
+                "Dr. Paulo Lima", "123456 / SP");
+    }
+
+    @Test
+    void specialControlTypeIsOnlyAcceptedForPrescriptions() throws Exception {
+        linkDoctor();
+
+        create("{\"kind\":\"EXAM_GUIDE\",\"type\":\"SPECIAL_CONTROL_B\",\"orientations\":\"Hemograma\"}")
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void specialControlPrescriptionStillBlocksTheAllergyOfThePatient() throws Exception {
+        linkDoctor();
+        addDrug("Clonazepam", "Clonazepam", "Benzodiazepinico", true);
+        addPatientAllergy("Clonazepam");
+
+        create(specialBody(CLONAZEPAM)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void shortVerificationCodeIsAcceptedInTheDisplayedFormInAnyCase() throws Exception {
+        linkDoctor();
+        String id = signedId();
+        String code = JsonPath.read(doctorGet(id).andReturn().getResponse().getContentAsString(),
+                "$.verificationCode");
+        String displayed = (code.substring(0, 7) + "-" + code.substring(7)).toLowerCase();
+
+        mockMvc.perform(get("/api/public/prescriptions/" + displayed))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("VALID"));
+        assertThat(pdfText(id)).contains(code.substring(0, 7) + "-" + code.substring(7));
+    }
+
+    @Test
+    void replacingASpecialControlPrescriptionKeepsTheTypeAndNeedsANewSncrNumber() throws Exception {
+        linkDoctor();
+        addDrug("Clonazepam", "Clonazepam", "Benzodiazepinico", true);
+        String original = createdId(specialBody(CLONAZEPAM));
+        challengeAndSign(original).andExpect(status().isOk());
+        String originalNumber = JsonPath.read(doctorGet(original).andReturn().getResponse().getContentAsString(),
+                "$.sncrNumber");
+
+        String response = mockMvc.perform(post("/api/doctors/me/prescriptions/" + original + "/replace")
+                        .header("Authorization", bearer(doctor.token())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"justification\":\"Ajuste de dose\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("SPECIAL_CONTROL_B"))
+                .andExpect(jsonPath("$.sncrNumber").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String replacement = JsonPath.read(response, "$.id");
+
+        challengeAndSign(replacement).andExpect(status().isOk());
+
+        String replacementNumber = JsonPath.read(doctorGet(replacement).andReturn().getResponse()
+                .getContentAsString(), "$.sncrNumber");
+        assertThat(replacementNumber).startsWith("SIMULADO-").isNotEqualTo(originalNumber);
+    }
+
     @Test
     void examGuideNeedsOrientationsAndFollowsTheSameSignatureFlow() throws Exception {
         linkDoctor();
@@ -467,5 +589,47 @@ class PrescriptionControllerTest {
         create("{\"items\":[" + String.join(",", java.util.Collections.nCopies(31, LOSARTANA)) + "]}")
                 .andExpect(status().isBadRequest());
         assertThat(List.of(LOSARTANA)).hasSize(1);
+    }
+    private String typedBody(String type, String... items) {
+        return "{\"type\":\"" + type + "\",\"orientations\":\"Retorno em 30 dias\",\"items\":["
+                + String.join(",", items) + "]}";
+    }
+
+    @Test
+    void whiteSpecialControlPrescriptionIsSignedWithASimulatedNumberAndItsLabel() throws Exception {
+        linkDoctor();
+        addDrug("Clonazepam", "Clonazepam", "Benzodiazepinico", true);
+        String id = createdId(typedBody("SPECIAL_WHITE", CLONAZEPAM));
+
+        challengeAndSign(id)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("SPECIAL_WHITE"))
+                .andExpect(jsonPath("$.sncrNumber").value(org.hamcrest.Matchers.startsWith("SIMULADO-")));
+
+        assertThat(pdfText(id)).contains("Controle especial · receita branca (RCE)", "Numeração SNCR:", "Clonazepam");
+    }
+
+    @Test
+    void retentionPrescriptionIsSignedWithASimulatedNumberAndItsLabel() throws Exception {
+        linkDoctor();
+        addDrug("Amoxicilina", "Amoxicilina", "Antibiotico", true);
+        String id = createdId(typedBody("RETENTION_WHITE", """
+                {"medicationName":"Amoxicilina","presentation":"500 mg capsula","dose":"1 capsula","route":"Oral",
+                 "frequency":"8/8h","duration":"7 dias","quantity":"21 capsulas"}"""));
+
+        challengeAndSign(id)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("RETENTION_WHITE"))
+                .andExpect(jsonPath("$.sncrNumber").value(org.hamcrest.Matchers.startsWith("SIMULADO-")));
+
+        assertThat(pdfText(id)).contains("Sujeita a retenção · receita branca (RET)", "Numeração SNCR:");
+    }
+
+    @Test
+    void whiteTypesAreOnlyAcceptedForPrescriptions() throws Exception {
+        linkDoctor();
+
+        create("{\"kind\":\"CHECKLIST\",\"type\":\"RETENTION_WHITE\",\"orientations\":\"Hidratar\"}")
+                .andExpect(status().isBadRequest());
     }
 }

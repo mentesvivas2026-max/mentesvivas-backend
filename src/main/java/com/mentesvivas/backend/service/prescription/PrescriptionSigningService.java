@@ -31,11 +31,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
@@ -43,8 +41,6 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class PrescriptionSigningService {
-
-    private static final int CODE_BYTES = 16;
 
     private final PrescriptionDraftService drafts;
     private final DoctorPatientAccess doctorAccess;
@@ -57,13 +53,14 @@ public class PrescriptionSigningService {
     private final PrescriptionItemGuard itemGuard;
     private final Reauthentication reauthentication;
     private final DocumentSigner signer;
+    private final SncrNumbering sncrNumbering;
+    private final VerificationCodeGenerator codeGenerator;
     private final PrescriptionPdfRenderer pdfRenderer;
     private final PrescriptionViewFactory viewFactory;
     private final PrescriptionProperties properties;
     private final NotificationService notifications;
     private final AuditTrail auditTrail;
     private final Clock clock;
-    private final SecureRandom random = new SecureRandom();
 
     @Transactional
     public TwoFactorChallengeResponse challenge(UUID prescriptionId) {
@@ -89,8 +86,8 @@ public class PrescriptionSigningService {
         reauthentication.verify(doctor, request.password(), request.code());
         recheckAllergies(prescription, items);
 
-        String code = HexFormat.of().formatHex(randomBytes());
-        SignatureResult result = signOrKeepDraft(prescription, doctor, items, code);
+        String code = uniqueCode();
+        SignatureResult result = numberAndSignOrKeepDraft(prescription, doctor, items, code);
 
         Instant now = clock.instant();
         prescription.setVerificationCode(code);
@@ -109,9 +106,10 @@ public class PrescriptionSigningService {
         return viewFactory.build(repository.save(prescription));
     }
 
-    private SignatureResult signOrKeepDraft(Prescription prescription, User doctor, List<PrescriptionItem> items,
-                                            String code) {
+    private SignatureResult numberAndSignOrKeepDraft(Prescription prescription, User doctor,
+                                                     List<PrescriptionItem> items, String code) {
         try {
+            issueSncrNumber(prescription, doctor);
             return signer.sign(canonicalContent(prescription, items, code), doctor);
         } catch (ServiceUnavailableException ex) {
             prescription.setLastSignatureError(ex.getMessage());
@@ -120,18 +118,33 @@ public class PrescriptionSigningService {
         }
     }
 
+    private void issueSncrNumber(Prescription prescription, User doctor) {
+        if (prescription.getType().isSpecialControl() && prescription.getSncrNumber() == null) {
+            prescription.setSncrNumber(sncrNumbering.issue(prescription, doctor));
+        }
+    }
+
+    private String uniqueCode() {
+        String code;
+        do {
+            code = codeGenerator.next();
+        } while (repository.existsByVerificationCode(code));
+        return code;
+    }
+
     private void recheckAllergies(Prescription prescription, List<PrescriptionItem> items) {
         List<Allergy> allergies = allergyRepository.findByPatientIdOrderByCreatedAtAsc(prescription.getPatientId());
         items.forEach(item -> itemGuard.check(item.getMedicationName(), item.getAllergyOverrideJustification(),
-                true, allergies));
+                true, allergies, prescription.getType()));
     }
 
     private byte[] render(Prescription prescription, User doctor, List<PrescriptionItem> items) {
         User patient = userRepository.findById(prescription.getPatientId()).orElseThrow();
-        return pdfRenderer.render(new PrescriptionPdfData(prescription.getKind(), patient.getFullName(),
-                doctor.getFullName(), "CRM %s/%s".formatted(doctor.getCrm(), doctor.getCrmState()),
-                prescription.getSignedAt(), prescription.getValidUntil(), prescription.getOrientations(), items,
-                viewFactory.verificationUrl(prescription), prescription.getSignatureReference(),
+        return pdfRenderer.render(new PrescriptionPdfData(prescription.getKind(), prescription.getType(),
+                patient.getFullName(), patient.getBirthDate(), doctor.getFullName(), doctor.getCrm(),
+                doctor.getCrmState(), prescription.getSignedAt(), prescription.getValidUntil(),
+                prescription.getOrientations(), items, viewFactory.verificationUrl(prescription),
+                prescription.getVerificationCode(), prescription.getSncrNumber(),
                 prescription.isSignatureSimulated()));
     }
 
@@ -155,18 +168,13 @@ public class PrescriptionSigningService {
     private byte[] canonicalContent(Prescription prescription, List<PrescriptionItem> items, String code) {
         StringBuilder content = new StringBuilder()
                 .append(prescription.getPatientId()).append('|').append(prescription.getDoctorId()).append('|')
-                .append(prescription.getKind()).append('|').append(prescription.getOrientations()).append('|')
-                .append(code);
+                .append(prescription.getKind()).append('|').append(prescription.getType()).append('|')
+                .append(prescription.getSncrNumber()).append('|').append(prescription.getOrientations())
+                .append('|').append(code);
         items.forEach(item -> content.append('|').append(item.getMedicationName()).append(';')
                 .append(item.getPresentation()).append(';').append(item.getDose()).append(';')
                 .append(item.getRoute()).append(';').append(item.getFrequency()).append(';')
                 .append(item.getDuration()).append(';').append(item.getQuantity()));
         return content.toString().getBytes(StandardCharsets.UTF_8);
-    }
-
-    private byte[] randomBytes() {
-        byte[] bytes = new byte[CODE_BYTES];
-        random.nextBytes(bytes);
-        return bytes;
     }
 }

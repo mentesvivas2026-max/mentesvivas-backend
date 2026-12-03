@@ -37,14 +37,15 @@ public class PrescriptionViewFactory {
         boolean signed = !prescription.isDraft();
         return new PrescriptionResponse(prescription.getId(), patient.getId(), patient.getFullName(), doctor.getId(),
                 doctor.getFullName(), "CRM %s/%s".formatted(doctor.getCrm(), doctor.getCrmState()),
-                prescription.getKind(), prescription.getStatus(), prescription.getOrientations(),
+                prescription.getKind(), prescription.getType(), prescription.getStatus(),
+                prescription.getOrientations(),
                 items.stream().map(PrescriptionViewFactory::toResponse).toList(),
                 signed ? List.of() : completeness.missingFields(prescription, items),
                 warnings(prescription, items), prescription.getCreatedAt(), prescription.getSignedAt(),
                 prescription.getValidUntil(), prescription.isExpiredAt(clock.instant()), prescription.isReplaced(),
                 prescription.getReplacesId(), prescription.getReplacementJustification(),
                 prescription.getReplacedById(), prescription.getVerificationCode(), verificationUrl(prescription),
-                prescription.isSignatureSimulated(), prescription.getLastSignatureError());
+                prescription.getSncrNumber(), prescription.isSignatureSimulated(), prescription.getLastSignatureError());
     }
 
     public String verificationUrl(Prescription prescription) {

@@ -1,6 +1,7 @@
 package com.mentesvivas.backend.dto.prescription;
 
 import com.mentesvivas.backend.entity.prescription.DocumentKind;
+import com.mentesvivas.backend.entity.prescription.PrescriptionType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 
@@ -10,7 +11,8 @@ public record SavePrescriptionRequest(
         DocumentKind kind,
         @Size(max = 2000, message = "as orientacoes aceitam ate 2000 caracteres") String orientations,
         @Size(max = 30, message = "informe no maximo 30 itens") List<@Valid PrescriptionItemRequest> items,
-        Boolean confirmAllergyRisk
+        Boolean confirmAllergyRisk,
+        PrescriptionType type
 ) {
 
     public SavePrescriptionRequest {
@@ -20,6 +22,10 @@ public record SavePrescriptionRequest(
 
     public DocumentKind kindOrDefault() {
         return kind == null ? DocumentKind.PRESCRIPTION : kind;
+    }
+
+    public PrescriptionType typeOrDefault() {
+        return type == null ? PrescriptionType.COMMON : type;
     }
 
     public boolean allergyRiskConfirmed() {

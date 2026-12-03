@@ -21,7 +21,8 @@ public class PrescriptionVerificationService {
 
     @Transactional(readOnly = true)
     public VerificationResponse verify(String code) {
-        Prescription prescription = repository.findByVerificationCodeAndStatus(code, PrescriptionStatus.SIGNED)
+        Prescription prescription = repository.findByVerificationCodeAndStatus(
+                        VerificationCodeFormat.normalize(code), PrescriptionStatus.SIGNED)
                 .orElseThrow(() -> new ResourceNotFoundException("Documento nao encontrado."));
         return new VerificationResponse(statusOf(prescription));
     }

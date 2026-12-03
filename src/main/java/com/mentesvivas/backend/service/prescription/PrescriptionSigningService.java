@@ -128,10 +128,11 @@ public class PrescriptionSigningService {
 
     private byte[] render(Prescription prescription, User doctor, List<PrescriptionItem> items) {
         User patient = userRepository.findById(prescription.getPatientId()).orElseThrow();
-        return pdfRenderer.render(new PrescriptionPdfData(prescription.getKind(), patient.getFullName(),
-                doctor.getFullName(), "CRM %s/%s".formatted(doctor.getCrm(), doctor.getCrmState()),
-                prescription.getSignedAt(), prescription.getValidUntil(), prescription.getOrientations(), items,
-                viewFactory.verificationUrl(prescription), prescription.getSignatureReference(),
+        return pdfRenderer.render(new PrescriptionPdfData(prescription.getKind(), prescription.getType(),
+                patient.getFullName(), patient.getBirthDate(), doctor.getFullName(), doctor.getCrm(),
+                doctor.getCrmState(), prescription.getSignedAt(), prescription.getValidUntil(),
+                prescription.getOrientations(), items, viewFactory.verificationUrl(prescription),
+                prescription.getVerificationCode(), prescription.getSncrNumber(),
                 prescription.isSignatureSimulated()));
     }
 

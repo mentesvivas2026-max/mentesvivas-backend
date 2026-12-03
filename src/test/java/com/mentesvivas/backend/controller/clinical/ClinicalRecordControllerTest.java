@@ -516,7 +516,8 @@ class ClinicalRecordControllerTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"paciente@exemplo.com\"}"))
                 .andExpect(status().isAccepted());
         mockMvc.perform(get(directory).header("Authorization", token))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0))
+                .andExpect(jsonPath("$.totalItems").value(0));
 
         String invitations = mockMvc.perform(get("/api/doctor-links").header("Authorization", bearer(patient.token())))
                 .andReturn().getResponse().getContentAsString();
@@ -525,9 +526,9 @@ class ClinicalRecordControllerTest {
                 .andExpect(status().isOk());
         entityManager.flush();
         mockMvc.perform(get(directory).header("Authorization", token))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(patient.id().toString()))
-                .andExpect(jsonPath("$[0].pendingAlert").value(false))
-                .andExpect(jsonPath("$[0].lastActivityAt").isEmpty());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(patient.id().toString()))
+                .andExpect(jsonPath("$.items[0].pendingAlert").value(false))
+                .andExpect(jsonPath("$.items[0].lastActivityAt").isEmpty());
 
         care("vital-signs", "{\"systolic\":120,\"diastolic\":80}");
         mockMvc.perform(post("/api/patients/me/sos").header("Authorization", bearer(patient.token())))
@@ -535,11 +536,12 @@ class ClinicalRecordControllerTest {
         entityManager.flush();
         mockMvc.perform(get(directory).param("pendingAlert", "true")
                         .param("activeSince", Instant.now().minusSeconds(60).toString()).header("Authorization", token))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].pendingAlert").value(true))
-                .andExpect(jsonPath("$[0].lastActivityAt").isNotEmpty());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].pendingAlert").value(true))
+                .andExpect(jsonPath("$.items[0].lastActivityAt").isNotEmpty());
         mockMvc.perform(get(directory).param("pendingAlert", "false").header("Authorization", token))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0))
+                .andExpect(jsonPath("$.totalItems").value(0));
     }
 
     @Test

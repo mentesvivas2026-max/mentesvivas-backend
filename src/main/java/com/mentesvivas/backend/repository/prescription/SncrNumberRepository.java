@@ -16,5 +16,7 @@ public interface SncrNumberRepository extends JpaRepository<SncrNumber, UUID> {
     Optional<SncrNumber> findFirstByDoctorIdAndReceiptTypeAndPrescriptionIdIsNullOrderByCreatedAtAscNumberAsc(
             UUID doctorId, String receiptType);
 
+    boolean existsByNumber(String number);
+
     long countByDoctorIdAndReceiptTypeAndPrescriptionIdIsNull(UUID doctorId, String receiptType);
 }

@@ -115,4 +115,41 @@ class AnvisaSncrGatewayTest {
 
         assertThat(gateway.requestNotificationNumbers("token-1", DOCTOR, "NRB", 50)).isEqualTo(List.of());
     }
+
+    private static final String WHITE_URL = "https://sncr.test/api-sncr" + AnvisaSncrGateway.WHITE_PATH;
+
+    @Test
+    void whiteRangeRequestSendsThePrescriberAndThePlatformCnpj() {
+        server.expect(requestTo(WHITE_URL)).andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer token-1"))
+                .andExpect(jsonPath("$.conselho").value("CRM"))
+                .andExpect(jsonPath("$.tipo").value("RCE"))
+                .andExpect(jsonPath("$.documento").value("654321"))
+                .andExpect(jsonPath("$.uf").value("SP"))
+                .andExpect(jsonPath("$.cnpj").value("11111111111111"))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("""
+                        {"inicio":"2602.6-53.0000001","fim":"2602.6-53.0001000","quantidade":1000,
+                         "mensagem":"Numeracao gerada com sucesso."}"""));
+
+        NumberRange range = gateway.requestWhiteRange("token-1", DOCTOR, "RCE", "11111111111111");
+
+        assertThat(range).isEqualTo(new NumberRange("2602.6-53.0000001", "2602.6-53.0001000", 1000));
+        server.verify();
+    }
+
+    @Test
+    void whiteRangeLimitReachedIsAConflictWithItsOwnMessage() {
+        server.expect(requestTo(WHITE_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+
+        assertThatThrownBy(() -> gateway.requestWhiteRange("token-1", DOCTOR, "RET", "11111111111111"))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("3 solicitacoes");
+    }
+
+    @Test
+    void whiteRangeServerErrorIsServiceUnavailable() {
+        server.expect(requestTo(WHITE_URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+
+        assertThatThrownBy(() -> gateway.requestWhiteRange("token-1", DOCTOR, "RCE", "11111111111111"))
+                .isInstanceOf(ServiceUnavailableException.class);
+    }
 }

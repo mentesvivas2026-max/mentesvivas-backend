@@ -66,12 +66,23 @@ class ProfileControllerTest {
 
     @Test
     void patchUpdatesOnlyTheInformedFields() throws Exception {
-        update("{\"fullName\":\"  Mara   Souza \",\"phone\":\"(11) 98888-7777\"}")
+        update("{\"phone\":\"(11) 98888-7777\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.fullName").value("Mara Souza"))
                 .andExpect(jsonPath("$.phone").value("11988887777"))
+                .andExpect(jsonPath("$.fullName").value("Pessoa Teste"))
                 .andExpect(jsonPath("$.birthDate").value("1950-03-10"))
                 .andExpect(jsonPath("$.emailConfirmed").value(false));
+    }
+
+    @Test
+    void nameBirthDateAndEmailAreNoLongerChangedByThePatch() throws Exception {
+        update("{\"fullName\":\"Outro Nome\",\"birthDate\":\"1960-01-01\",\"email\":\"nova@exemplo.com\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Pessoa Teste"))
+                .andExpect(jsonPath("$.birthDate").value("1950-03-10"))
+                .andExpect(jsonPath("$.email").value("mara@exemplo.com"));
+
+        assertThat(emails.sentEmails()).isEmpty();
     }
 
     @Test
@@ -86,40 +97,6 @@ class ProfileControllerTest {
     @Test
     void invalidValuesAreRejected() throws Exception {
         update("{\"phone\":\"123\"}").andExpect(status().isBadRequest());
-        update("{\"birthDate\":\"2999-01-01\"}").andExpect(status().isBadRequest());
-        update("{\"fullName\":\"   \"}").andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void changingEmailRequiresNewConfirmationAndSendsCodeToTheNewAddress() throws Exception {
-        confirmCurrentEmail();
-
-        update("{\"email\":\"Nova.Mara@Exemplo.com\"}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email").value("nova.mara@exemplo.com"))
-                .andExpect(jsonPath("$.emailConfirmed").value(false));
-
-        assertThat(emails.sentEmails()).singleElement()
-                .satisfies(sent -> assertThat(sent.recipient()).isEqualTo("nova.mara@exemplo.com"));
-        assertThat(auth.login("nova.mara@exemplo.com")).isNotBlank();
-    }
-
-    @Test
-    void emailAlreadyInUseReturnsConflict() throws Exception {
-        auth.registerAndLogin("outra@exemplo.com", "11144477735", "CAREGIVER");
-
-        update("{\"email\":\"outra@exemplo.com\"}").andExpect(status().isConflict());
-    }
-
-    @Test
-    void sendingTheSameEmailKeepsConfirmationState() throws Exception {
-        confirmCurrentEmail();
-
-        update("{\"email\":\"MARA@exemplo.com\"}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.emailConfirmed").value(true));
-
-        assertThat(emails.sentEmails()).isEmpty();
     }
 
     @Test
@@ -127,7 +104,7 @@ class ProfileControllerTest {
         update("{\"photoUrl\":\"https://fotos.exemplo.com/mara.jpg\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.photoUrl").value("https://fotos.exemplo.com/mara.jpg"));
-        update("{\"fullName\":\"Mara\"}").andExpect(jsonPath("$.photoUrl").value("https://fotos.exemplo.com/mara.jpg"));
+        update("{\"phone\":\"11988887777\"}").andExpect(jsonPath("$.photoUrl").value("https://fotos.exemplo.com/mara.jpg"));
 
         update("{\"photoUrl\":\"\"}").andExpect(status().isOk()).andExpect(jsonPath("$.photoUrl").doesNotExist());
     }
@@ -152,15 +129,6 @@ class ProfileControllerTest {
         String other = auth.login("foto@exemplo.com");
         mockMvc.perform(get("/api/users/me").header("Authorization", bearer(other)))
                 .andExpect(jsonPath("$.photoUrl").value("https://fotos.exemplo.com/p.jpg"));
-    }
-
-    private void confirmCurrentEmail() throws Exception {
-        mockMvc.perform(post("/api/auth/email/resend").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"mara@exemplo.com\"}")).andExpect(status().isAccepted());
-        String code = emails.lastCode();
-        mockMvc.perform(post("/api/auth/email/confirm").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"mara@exemplo.com\",\"code\":\"%s\"}".formatted(code))).andExpect(status().isNoContent());
-        emails.clear();
     }
 
     private ResultActions update(String json) throws Exception {

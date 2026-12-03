@@ -152,7 +152,7 @@ public class PrescriptionDraftService {
         if (type.isSpecialControl() && kind != DocumentKind.PRESCRIPTION) {
             throw new ImpossibleValueException("O controle especial vale apenas para receitas.");
         }
-        if (!type.isSpecialControl() && prescription.getSncrNumber() != null) {
+        if (prescription.getSncrNumber() != null && type != prescription.getType()) {
             throw new ConflictException("Esta receita ja recebeu numeracao do SNCR. Mantenha o tipo de controle especial.");
         }
     }

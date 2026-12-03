@@ -239,6 +239,8 @@ public class PrescriptionPdfRenderer {
         return switch (type) {
             case COMMON -> "Receita comum";
             case SPECIAL_CONTROL_B -> "Controle especial · tipo B (azul)";
+            case SPECIAL_WHITE -> "Controle especial · receita branca (RCE)";
+            case RETENTION_WHITE -> "Sujeita a retenção · receita branca (RET)";
         };
     }
 

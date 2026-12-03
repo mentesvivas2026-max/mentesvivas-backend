@@ -40,6 +40,14 @@ public final class Normalization {
         return value == null ? null : value.strip();
     }
 
+    public static String searchKey(String value) {
+        if (value == null) {
+            return "";
+        }
+        String decomposed = Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        return unicode(decomposed).strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
     private static String unicode(String value) {
         return Normalizer.normalize(value, Normalizer.Form.NFKC);
     }

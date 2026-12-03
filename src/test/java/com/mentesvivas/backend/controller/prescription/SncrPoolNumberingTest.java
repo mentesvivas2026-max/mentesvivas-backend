@@ -1,7 +1,6 @@
 package com.mentesvivas.backend.controller.prescription;
 
 import com.jayway.jsonpath.JsonPath;
-import com.mentesvivas.backend.repository.prescription.SncrNumberRepository;
 import com.mentesvivas.backend.service.prescription.SncrGateway;
 import com.mentesvivas.backend.support.AdminTestSupport;
 import com.mentesvivas.backend.support.AuthTestSupport;
@@ -25,9 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 import static com.mentesvivas.backend.support.AuthTestSupport.bearer;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,11 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 @TestPropertySource(properties = {
         "app.sncr.mode=ANVISA",
-        "app.sncr.base-url=https://sncr.test/api-sncr",
-        "app.sncr.token-url=https://auth.test/token",
-        "app.sncr.client-id=mentesvivas",
-        "app.sncr.client-secret=segredo",
-        "app.sncr.batch-size=10"
+        "app.sncr.base-url=https://sncr.test/api-sncr"
 })
 class SncrPoolNumberingTest {
 
@@ -62,8 +58,6 @@ class SncrPoolNumberingTest {
     private AdminTestSupport admin;
     @Autowired
     private CapturedEmailSender emails;
-    @Autowired
-    private SncrNumberRepository numbers;
     @MockitoBean
     private SncrGateway gateway;
 
@@ -110,36 +104,60 @@ class SncrPoolNumberingTest {
                 .mapToObj(index -> "2412.1-00.%07d".formatted(index)).toList();
     }
 
-    @Test
-    void firstSignatureFetchesABatchAndLaterOnesConsumeThePool() throws Exception {
-        when(gateway.requestNotificationNumbers(any(), eq("NRB"), eq(10))).thenReturn(batch(1, 10));
+    private ResultActions requestNumbers(int quantity) throws Exception {
+        return mockMvc.perform(post("/api/doctors/me/sncr/numbers").header("Authorization", bearer(doctor.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"accessToken\":\"gov-token\",\"quantity\":" + quantity + "}"));
+    }
 
+    @Test
+    void doctorRequestsNumbersAndSignaturesConsumeThePoolInOrder() throws Exception {
+        when(gateway.requestNotificationNumbers(eq("gov-token"), any(), eq("NRB"), eq(10))).thenReturn(batch(1, 10));
+
+        requestNumbers(10).andExpect(status().isCreated()).andExpect(jsonPath("$.received").value(10))
+                .andExpect(jsonPath("$.available").value(10));
         sign(draft()).andExpect(status().isOk()).andExpect(jsonPath("$.sncrNumber").value("2412.1-00.0000001"));
         sign(draft()).andExpect(status().isOk()).andExpect(jsonPath("$.sncrNumber").value("2412.1-00.0000002"));
 
-        verify(gateway, times(1)).requestNotificationNumbers(any(), any(), eq(10));
-        assertThat(numbers.countByDoctorIdAndReceiptTypeAndPrescriptionIdIsNull(doctor.id(), "NRB")).isEqualTo(8);
+        mockMvc.perform(get("/api/doctors/me/sncr/numbers").header("Authorization", bearer(doctor.token())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.available").value(8));
+        verify(gateway, times(1)).requestNotificationNumbers(any(), any(), any(), anyInt());
     }
 
     @Test
     void theProviderIsAskedWithTheDoctorRegistration() throws Exception {
-        when(gateway.requestNotificationNumbers(any(), any(), eq(10))).thenReturn(batch(1, 10));
+        when(gateway.requestNotificationNumbers(any(), any(), any(), anyInt())).thenReturn(batch(1, 10));
 
-        sign(draft()).andExpect(status().isOk());
+        requestNumbers(10).andExpect(status().isCreated());
 
-        verify(gateway).requestNotificationNumbers(
+        verify(gateway).requestNotificationNumbers(eq("gov-token"),
                 org.mockito.ArgumentMatchers.argThat(p -> "CRM".equals(p.council()) && p.state() != null
                         && p.document() != null), eq("NRB"), eq(10));
     }
 
     @Test
-    void doctorWithoutAuthorizedNumberingGetsAConflictAndKeepsTheDraft() throws Exception {
-        when(gateway.requestNotificationNumbers(any(), any(), eq(10))).thenReturn(List.of());
+    void signingWithAnEmptyPoolIsAConflictAndKeepsTheDraft() throws Exception {
         String id = draft();
 
         sign(id).andExpect(status().isConflict());
 
         mockMvc.perform(get("/api/doctors/me/prescriptions/" + id).header("Authorization", bearer(doctor.token())))
                 .andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.sncrNumber").doesNotExist());
+        verify(gateway, never()).requestNotificationNumbers(any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void quantityOutsideTheProviderRangeIsRejected() throws Exception {
+        requestNumbers(9).andExpect(status().isBadRequest());
+        requestNumbers(51).andExpect(status().isBadRequest());
+        verify(gateway, never()).requestNotificationNumbers(any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void patientCannotRequestNumbers() throws Exception {
+        mockMvc.perform(post("/api/doctors/me/sncr/numbers").header("Authorization", bearer(patient.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accessToken\":\"gov-token\",\"quantity\":10}"))
+                .andExpect(status().isForbidden());
     }
 }

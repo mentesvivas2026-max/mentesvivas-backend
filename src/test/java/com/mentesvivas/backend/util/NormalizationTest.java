@@ -52,4 +52,15 @@ class NormalizationTest {
     void cepKeepsOnlyTheDigitsOfAMaskedValue() {
         assertThat(Normalization.cep(" 01.001-000 ")).isEqualTo("01001000");
     }
+
+    @Test
+    void searchKeyRemovesAccentsCaseAndExtraSpaces() {
+        assertThat(Normalization.searchKey("  José   ÁLVARES ")).isEqualTo("jose alvares");
+        assertThat(Normalization.searchKey("Conceição")).isEqualTo("conceicao");
+    }
+
+    @Test
+    void searchKeyOfNullIsEmpty() {
+        assertThat(Normalization.searchKey(null)).isEmpty();
+    }
 }

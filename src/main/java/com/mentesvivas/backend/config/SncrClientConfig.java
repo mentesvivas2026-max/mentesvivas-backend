@@ -14,28 +14,12 @@ public class SncrClientConfig {
 
     @Bean
     RestClient sncrRestClient(SncrProperties properties) {
-        require(properties.baseUrl(), "app.sncr.base-url");
-        return RestClient.builder().baseUrl(properties.baseUrl()).requestFactory(factory(properties)).build();
-    }
-
-    @Bean
-    RestClient sncrAuthRestClient(SncrProperties properties) {
-        require(properties.tokenUrl(), "app.sncr.token-url");
-        require(properties.clientId(), "app.sncr.client-id");
-        require(properties.clientSecret(), "app.sncr.client-secret");
-        return RestClient.builder().requestFactory(factory(properties)).build();
-    }
-
-    private JdkClientHttpRequestFactory factory(SncrProperties properties) {
+        if (properties.baseUrl() == null || properties.baseUrl().isBlank()) {
+            throw new IllegalStateException("app.sncr.base-url e obrigatorio quando app.sncr.mode=ANVISA.");
+        }
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(properties.timeout()).build());
         factory.setReadTimeout(properties.timeout());
-        return factory;
-    }
-
-    private void require(String value, String name) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException(name + " e obrigatorio quando app.sncr.mode=ANVISA.");
-        }
+        return RestClient.builder().baseUrl(properties.baseUrl()).requestFactory(factory).build();
     }
 }

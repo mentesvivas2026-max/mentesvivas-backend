@@ -4,5 +4,6 @@ import java.util.List;
 
 public interface SncrGateway {
 
-    List<String> requestNotificationNumbers(PrescriberRegistration prescriber, String receiptType, int quantity);
+    List<String> requestNotificationNumbers(String accessToken, PrescriberRegistration prescriber,
+                                            String receiptType, int quantity);
 }

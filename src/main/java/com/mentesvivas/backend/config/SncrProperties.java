@@ -9,11 +9,7 @@ import java.time.Duration;
 public record SncrProperties(
         Mode mode,
         @DefaultValue("") String baseUrl,
-        @DefaultValue("") String tokenUrl,
-        @DefaultValue("") String clientId,
-        @DefaultValue("") String clientSecret,
         @DefaultValue("NRB") String receiptType,
-        @DefaultValue("50") int batchSize,
         @DefaultValue("10s") Duration timeout
 ) {
 

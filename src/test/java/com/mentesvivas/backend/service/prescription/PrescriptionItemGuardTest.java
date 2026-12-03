@@ -19,7 +19,9 @@ import java.util.List;
 import java.util.Optional;
 
 import static com.mentesvivas.backend.entity.prescription.PrescriptionType.COMMON;
+import static com.mentesvivas.backend.entity.prescription.PrescriptionType.RETENTION_WHITE;
 import static com.mentesvivas.backend.entity.prescription.PrescriptionType.SPECIAL_CONTROL_B;
+import static com.mentesvivas.backend.entity.prescription.PrescriptionType.SPECIAL_WHITE;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -135,5 +137,15 @@ class PrescriptionItemGuardTest {
 
         assertThatThrownBy(() -> blocking.check("Clonazepam", null, false, List.of(allergy("Clonazepam")),
                 SPECIAL_CONTROL_B)).isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void controlledDrugsAreAcceptedInTheWhiteSpecialControlAndRetentionTypes() {
+        when(drugLookup.find("Clonazepam")).thenReturn(Optional.of(entry("Clonazepam", "Clonazepam", null, true)));
+
+        assertThatCode(() -> blocking.check("Clonazepam", null, false, List.of(), SPECIAL_WHITE))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> blocking.check("Clonazepam", null, false, List.of(), RETENTION_WHITE))
+                .doesNotThrowAnyException();
     }
 }

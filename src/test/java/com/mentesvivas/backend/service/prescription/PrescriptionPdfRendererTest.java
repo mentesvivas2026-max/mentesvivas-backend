@@ -84,6 +84,15 @@ class PrescriptionPdfRendererTest {
     }
 
     @Test
+    void whiteReceiptsShowTheirOwnTypeLabels() throws IOException {
+        String special = text(renderer.render(data(PrescriptionType.SPECIAL_WHITE, "SIMULADO-1", true)));
+        String retention = text(renderer.render(data(PrescriptionType.RETENTION_WHITE, "SIMULADO-2", true)));
+
+        assertThat(special).contains("Controle especial · receita branca (RCE)");
+        assertThat(retention).contains("Sujeita a retenção · receita branca (RET)");
+    }
+
+    @Test
     void simulatedDocumentIsMarkedAsATestEnvironment() throws IOException {
         String simulated = text(renderer.render(data(PrescriptionType.COMMON, null, true)));
         String real = text(renderer.render(data(PrescriptionType.COMMON, null, false)));

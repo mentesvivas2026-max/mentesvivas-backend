@@ -2,6 +2,7 @@ package com.mentesvivas.backend.service.prescription;
 
 import com.mentesvivas.backend.config.SncrProperties;
 import com.mentesvivas.backend.entity.prescription.Prescription;
+import com.mentesvivas.backend.entity.prescription.PrescriptionType;
 import com.mentesvivas.backend.entity.prescription.SncrNumber;
 import com.mentesvivas.backend.entity.user.User;
 import com.mentesvivas.backend.exception.common.ConflictException;
@@ -36,19 +37,24 @@ class PooledSncrNumberingTest {
     @BeforeEach
     void setUp() {
         repository = mock(SncrNumberRepository.class);
-        SncrProperties properties = new SncrProperties(SncrProperties.Mode.ANVISA, "https://sncr.test", "NRB",
+        SncrProperties properties = new SncrProperties(SncrProperties.Mode.ANVISA, "https://sncr.test", "NRB", "11111111111111",
                 Duration.ofSeconds(5));
-        numbering = new PooledSncrNumbering(repository, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+        numbering = new PooledSncrNumbering(repository, new SncrReceiptCodes(properties), Clock.fixed(NOW, ZoneOffset.UTC));
         doctor = mock(User.class);
         when(doctor.getId()).thenReturn(UUID.randomUUID());
         prescription = new Prescription();
         prescription.setId(UUID.randomUUID());
+        prescription.setType(PrescriptionType.SPECIAL_CONTROL_B);
         when(repository.save(any(SncrNumber.class))).thenAnswer(call -> call.getArgument(0));
     }
 
     private void poolReturns(Optional<SncrNumber> next) {
+        poolReturns("NRB", next);
+    }
+
+    private void poolReturns(String code, Optional<SncrNumber> next) {
         when(repository.findFirstByDoctorIdAndReceiptTypeAndPrescriptionIdIsNullOrderByCreatedAtAscNumberAsc(
-                doctor.getId(), "NRB")).thenReturn(next);
+                doctor.getId(), code)).thenReturn(next);
     }
 
     private SncrNumber free(String number) {
@@ -64,6 +70,21 @@ class PooledSncrNumberingTest {
 
         assertThat(number.getPrescriptionId()).isEqualTo(prescription.getId());
         assertThat(number.getAssignedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void eachPrescriptionTypeDrawsFromItsOwnPool() {
+        prescription.setType(PrescriptionType.SPECIAL_WHITE);
+        poolReturns("RCE", Optional.of(free("2602.6-53.0000001")));
+
+        assertThat(numbering.issue(prescription, doctor)).isEqualTo("2602.6-53.0000001");
+
+        Prescription retention = new Prescription();
+        retention.setId(UUID.randomUUID());
+        retention.setType(PrescriptionType.RETENTION_WHITE);
+        poolReturns("RET", Optional.empty());
+
+        assertThatThrownBy(() -> numbering.issue(retention, doctor)).isInstanceOf(ConflictException.class);
     }
 
     @Test

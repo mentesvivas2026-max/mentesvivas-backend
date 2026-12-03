@@ -1,0 +1,92 @@
+package com.mentesvivas.backend.service.prescription;
+
+import com.mentesvivas.backend.exception.common.ConflictException;
+import com.mentesvivas.backend.exception.common.ServiceUnavailableException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+class AnvisaSncrGatewayTest {
+
+    private static final String URL = "https://sncr.test/api-sncr" + AnvisaSncrGateway.PATH;
+    private static final PrescriberRegistration DOCTOR = new PrescriberRegistration("CRM", "SP", "654321");
+
+    private MockRestServiceServer server;
+    private AnvisaSncrGateway gateway;
+
+    @BeforeEach
+    void setUp() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://sncr.test/api-sncr");
+        server = MockRestServiceServer.bindTo(builder).build();
+        gateway = new AnvisaSncrGateway(builder.build(), () -> "token-1");
+    }
+
+    @Test
+    void sendsThePrescriberAndReturnsTheAuthorizedNumbers() {
+        server.expect(requestTo(URL)).andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer token-1"))
+                .andExpect(jsonPath("$.receita").value("NRB"))
+                .andExpect(jsonPath("$.conselho").value("CRM"))
+                .andExpect(jsonPath("$.uf").value("SP"))
+                .andExpect(jsonPath("$.documento").value("654321"))
+                .andExpect(jsonPath("$.quantidade").value(25))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("""
+                        {"numeracoesReceita":["2411.1-00.0000001","2411.1-00.0000002"],"saldoReceitas":49,
+                         "mensagem":"Saldo inferior a 50 receitas disponiveis.","campoNovo":1}
+                        """));
+
+        assertThat(gateway.requestNotificationNumbers(DOCTOR, "NRB", 25))
+                .containsExactly("2411.1-00.0000001", "2411.1-00.0000002");
+        server.verify();
+    }
+
+    @Test
+    void noContentMeansThereIsNoAuthorizedNumbering() {
+        server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        assertThat(gateway.requestNotificationNumbers(DOCTOR, "NRB", 50)).isEmpty();
+    }
+
+    @Test
+    void unknownPrescriberIsAConflictWithoutEchoingTheProviderBody() {
+        server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON).body("[{\"error\":\"Prescritor nao encontrado 654321\"}]"));
+
+        assertThatThrownBy(() -> gateway.requestNotificationNumbers(DOCTOR, "NRB", 50))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("primeiro acesso").hasMessageNotContaining("654321");
+    }
+
+    @Test
+    void authorizationAndServerErrorsAreServiceUnavailable() {
+        server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+
+        assertThatThrownBy(() -> gateway.requestNotificationNumbers(DOCTOR, "NRB", 50))
+                .isInstanceOf(ServiceUnavailableException.class);
+        assertThatThrownBy(() -> gateway.requestNotificationNumbers(DOCTOR, "NRB", 50))
+                .isInstanceOf(ServiceUnavailableException.class);
+    }
+
+    @Test
+    void emptyBodyOnSuccessIsTreatedAsNoNumbers() {
+        server.expect(requestTo(URL)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        assertThat(gateway.requestNotificationNumbers(DOCTOR, "NRB", 50)).isEqualTo(List.of());
+    }
+}

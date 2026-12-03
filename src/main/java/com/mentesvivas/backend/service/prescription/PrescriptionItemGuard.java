@@ -3,6 +3,7 @@ package com.mentesvivas.backend.service.prescription;
 import com.mentesvivas.backend.config.PrescriptionProperties;
 import com.mentesvivas.backend.entity.patient.Allergy;
 import com.mentesvivas.backend.entity.prescription.DrugCatalogEntry;
+import com.mentesvivas.backend.entity.prescription.PrescriptionType;
 import com.mentesvivas.backend.exception.common.ConflictException;
 import com.mentesvivas.backend.exception.patient.ImpossibleValueException;
 import com.mentesvivas.backend.exception.patient.ValueNeedsConfirmationException;
@@ -22,12 +23,12 @@ public class PrescriptionItemGuard {
     private final PrescriptionProperties properties;
 
     public void check(String medicationName, String overrideJustification, boolean riskConfirmed,
-                      List<Allergy> allergies) {
+                      List<Allergy> allergies, PrescriptionType type) {
         if (medicationName == null) {
             return;
         }
         Optional<DrugCatalogEntry> entry = drugLookup.find(medicationName);
-        entry.ifPresent(this::rejectControlled);
+        entry.ifPresent(drug -> rejectControlled(drug, type));
         Optional<Allergy> conflict = findConflict(medicationName, entry, allergies);
         if (conflict.isEmpty()) {
             return;
@@ -45,11 +46,12 @@ public class PrescriptionItemGuard {
         }
     }
 
-    private void rejectControlled(DrugCatalogEntry entry) {
-        if (entry.isControlled()) {
+    private void rejectControlled(DrugCatalogEntry entry, PrescriptionType type) {
+        if (entry.isControlled() && !type.isSpecialControl()) {
             throw new ImpossibleValueException("\"%s\" e um medicamento de controle especial. "
                     .formatted(entry.getName())
-                    + "Nesta versao o receituario de controle especial e emitido fora do aplicativo.");
+                    + "Emita-o como receita de controle especial tipo B; os demais receituarios "
+                    + "de controle especial sao emitidos fora do aplicativo.");
         }
     }
 

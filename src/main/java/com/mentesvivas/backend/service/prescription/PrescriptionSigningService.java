@@ -123,7 +123,7 @@ public class PrescriptionSigningService {
     private void recheckAllergies(Prescription prescription, List<PrescriptionItem> items) {
         List<Allergy> allergies = allergyRepository.findByPatientIdOrderByCreatedAtAsc(prescription.getPatientId());
         items.forEach(item -> itemGuard.check(item.getMedicationName(), item.getAllergyOverrideJustification(),
-                true, allergies));
+                true, allergies, prescription.getType()));
     }
 
     private byte[] render(Prescription prescription, User doctor, List<PrescriptionItem> items) {

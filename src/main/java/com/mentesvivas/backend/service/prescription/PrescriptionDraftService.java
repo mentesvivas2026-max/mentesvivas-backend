@@ -8,12 +8,15 @@ import com.mentesvivas.backend.entity.audit.AuditEventType;
 import com.mentesvivas.backend.entity.audit.AuditRecord;
 import com.mentesvivas.backend.entity.audit.PatientDataArea;
 import com.mentesvivas.backend.entity.patient.Allergy;
+import com.mentesvivas.backend.entity.prescription.DocumentKind;
 import com.mentesvivas.backend.entity.prescription.Prescription;
 import com.mentesvivas.backend.entity.prescription.PrescriptionItem;
 import com.mentesvivas.backend.entity.prescription.PrescriptionStatus;
+import com.mentesvivas.backend.entity.prescription.PrescriptionType;
 import com.mentesvivas.backend.entity.user.User;
 import com.mentesvivas.backend.exception.common.ConflictException;
 import com.mentesvivas.backend.exception.common.ResourceNotFoundException;
+import com.mentesvivas.backend.exception.patient.ImpossibleValueException;
 import com.mentesvivas.backend.repository.patient.AllergyRepository;
 import com.mentesvivas.backend.repository.prescription.PrescriptionItemRepository;
 import com.mentesvivas.backend.repository.prescription.PrescriptionRepository;
@@ -93,6 +96,7 @@ public class PrescriptionDraftService {
         draft.setPatientId(original.getPatientId());
         draft.setDoctorId(original.getDoctorId());
         draft.setKind(original.getKind());
+        draft.setType(original.getType());
         draft.setStatus(PrescriptionStatus.DRAFT);
         draft.setOrientations(original.getOrientations());
         draft.setReplacesId(original.getId());
@@ -128,9 +132,12 @@ public class PrescriptionDraftService {
 
     private PrescriptionResponse fill(Prescription prescription, SavePrescriptionRequest request) {
         List<Allergy> allergies = allergyRepository.findByPatientIdOrderByCreatedAtAsc(prescription.getPatientId());
+        PrescriptionType type = request.typeOrDefault();
+        requireTypeAllowed(prescription, request.kindOrDefault(), type);
         request.items().forEach(item -> itemGuard.check(item.medicationName(), item.allergyOverrideJustification(),
-                request.allergyRiskConfirmed(), allergies));
+                request.allergyRiskConfirmed(), allergies, type));
         prescription.setKind(request.kindOrDefault());
+        prescription.setType(type);
         prescription.setOrientations(request.orientations());
         Prescription saved = repository.save(prescription);
         itemRepository.deleteAllByPrescriptionId(saved.getId());
@@ -139,6 +146,15 @@ public class PrescriptionDraftService {
             itemRepository.save(toItem(saved.getId(), position++, item));
         }
         return viewFactory.build(saved);
+    }
+
+    private void requireTypeAllowed(Prescription prescription, DocumentKind kind, PrescriptionType type) {
+        if (type.isSpecialControl() && kind != DocumentKind.PRESCRIPTION) {
+            throw new ImpossibleValueException("O controle especial vale apenas para receitas.");
+        }
+        if (!type.isSpecialControl() && prescription.getSncrNumber() != null) {
+            throw new ConflictException("Esta receita ja recebeu numeracao do SNCR. Mantenha o tipo de controle especial.");
+        }
     }
 
     private void copyItems(Prescription original, Prescription target) {

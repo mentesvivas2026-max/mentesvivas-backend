@@ -2,6 +2,7 @@ package com.mentesvivas.backend.dto.prescription;
 
 import com.mentesvivas.backend.entity.prescription.DocumentKind;
 import com.mentesvivas.backend.entity.prescription.PrescriptionStatus;
+import com.mentesvivas.backend.entity.prescription.PrescriptionType;
 
 import java.time.Instant;
 import java.util.List;
@@ -15,6 +16,7 @@ public record PrescriptionResponse(
         String doctorName,
         String doctorRegistry,
         DocumentKind kind,
+        PrescriptionType type,
         PrescriptionStatus status,
         String orientations,
         List<PrescriptionItemResponse> items,
@@ -30,6 +32,7 @@ public record PrescriptionResponse(
         UUID replacedById,
         String verificationCode,
         String verificationUrl,
+        String sncrNumber,
         boolean signatureSimulated,
         String lastSignatureError
 ) {

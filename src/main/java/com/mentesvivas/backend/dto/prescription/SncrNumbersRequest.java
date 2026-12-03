@@ -1,12 +1,15 @@
 package com.mentesvivas.backend.dto.prescription;
 
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
+import com.mentesvivas.backend.entity.prescription.PrescriptionType;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 
 public record SncrNumbersRequest(
         @NotBlank String accessToken,
-        @NotNull @Min(10) @Max(50) Integer quantity
+        PrescriptionType type,
+        Integer quantity
 ) {
+
+    public PrescriptionType typeOrDefault() {
+        return type == null ? PrescriptionType.SPECIAL_CONTROL_B : type;
+    }
 }

@@ -1,6 +1,7 @@
 package com.mentesvivas.backend.service.clinical;
 
 import com.mentesvivas.backend.dto.clinical.DoctorPatientListItem;
+import com.mentesvivas.backend.dto.clinical.DoctorPatientPageResponse;
 import com.mentesvivas.backend.entity.audit.PatientDataArea;
 import com.mentesvivas.backend.service.audit.AccessLog;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +48,6 @@ public class DoctorPatientListService {
             WHERE (CAST(:pending AS BOOLEAN) IS NULL OR pending_alert = :pending)
               AND (CAST(:since AS TIMESTAMP WITH TIME ZONE) IS NULL OR last_activity_at >= :since)
             ORDER BY last_activity_at DESC NULLS LAST, full_name, id
-            LIMIT :size OFFSET :offset
             """;
 
     private final DoctorPatientAccess doctors;
@@ -55,21 +55,20 @@ public class DoctorPatientListService {
     private final AccessLog accessLog;
 
     @Transactional
-    public List<DoctorPatientListItem> list(Boolean pending, Instant since, int page, int size) {
+    public DoctorPatientPageResponse list(Boolean pending, Instant since, String search, int page, int size) {
         UUID doctorId = doctors.requireDoctor().getId();
-        List<DoctorPatientListItem> patients = jdbc.sql(QUERY)
+        List<DoctorPatientListItem> linked = jdbc.sql(QUERY)
                 .param("doctor", doctorId)
                 .param("pending", pending)
                 .param("since", since == null ? null : since.atOffset(ZoneOffset.UTC))
-                .param("size", size)
-                .param("offset", (long) page * size)
                 .query((row, index) -> {
                     OffsetDateTime activity = row.getObject("last_activity_at", OffsetDateTime.class);
                     return new DoctorPatientListItem(row.getObject("id", UUID.class), row.getString("full_name"),
                             row.getObject("birth_date", LocalDate.class), activity == null ? null : activity.toInstant(),
                             row.getBoolean("pending_alert"));
                 }).list();
-        patients.forEach(patient -> accessLog.record(doctorId, patient.id(), PatientDataArea.PATIENT_LIST));
-        return patients;
+        DoctorPatientPageResponse result = PatientDirectoryPager.page(linked, search, page, size);
+        result.items().forEach(patient -> accessLog.record(doctorId, patient.id(), PatientDataArea.PATIENT_LIST));
+        return result;
     }
 }

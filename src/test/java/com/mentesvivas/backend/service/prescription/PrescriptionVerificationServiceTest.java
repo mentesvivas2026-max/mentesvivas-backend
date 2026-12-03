@@ -68,6 +68,17 @@ class PrescriptionVerificationServiceTest {
     }
 
     @Test
+    void displayedShortCodeIsNormalizedBeforeTheLookup() {
+        Prescription prescription = new Prescription();
+        prescription.setStatus(PrescriptionStatus.SIGNED);
+        prescription.setValidUntil(NOW.plusSeconds(3600));
+        when(repository.findByVerificationCodeAndStatus("MV-8F3K29QA", PrescriptionStatus.SIGNED))
+                .thenReturn(Optional.of(prescription));
+
+        assertThat(service.verify("mv-8f3k-29qa").status()).isEqualTo(VerificationStatus.VALID);
+    }
+
+    @Test
     void unknownCodeIsNotFound() {
         when(repository.findByVerificationCodeAndStatus("x", PrescriptionStatus.SIGNED)).thenReturn(Optional.empty());
 
